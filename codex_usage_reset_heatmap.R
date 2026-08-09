@@ -19,12 +19,12 @@ heatmap_data <- expand_grid(
 profile_data <- tibble(day = seq(0, window_days, length.out = 501)) |>
   mutate(
     Eager = week_allowance * (1 - day / window_days)^2,
-    Timely = week_allowance * (1 - day / window_days),
+    Steady = week_allowance * (1 - day / window_days),
     Late = week_allowance * (1 - (day / window_days)^2)
   ) |>
   pivot_longer(-day, names_to = "profile", values_to = "remaining") |>
   mutate(
-    profile = factor(profile, levels = c("Eager", "Timely", "Late")),
+    profile = factor(profile, levels = c("Eager", "Steady", "Late")),
     on_pace_usage = standard_daily_usage * (window_days - day),
     change = on_pace_usage - remaining,
     change = if_else(abs(change) < 1e-10, 0, change)
@@ -32,7 +32,7 @@ profile_data <- tibble(day = seq(0, window_days, length.out = 501)) |>
 
 profile_colours <- c(
   Eager = "#D99A00",
-  Timely = "#252525",
+  Steady = "#252525",
   Late = "#7A3E9D"
 )
 
@@ -41,7 +41,7 @@ effect_levels <- c("Advantage", "No effect", "Disadvantage")
 remaining_usage <- function(profile, day) {
   case_when(
     profile == "Eager" ~ week_allowance * (1 - day / window_days)^2,
-    profile == "Timely" ~ week_allowance * (1 - day / window_days),
+    profile == "Steady" ~ week_allowance * (1 - day / window_days),
     profile == "Late" ~ week_allowance * (1 - (day / window_days)^2)
   )
 }
@@ -73,26 +73,26 @@ reset_labels <- tibble(
 )
 
 arrow_data <- reset_points |>
-  filter(profile != "Timely") |>
+  filter(profile != "Steady") |>
   mutate(
     label_x = day + 0.22,
     label_y = (remaining + on_pace_usage) / 2,
     label = if_else(
       abs(change - round(change)) < 1e-8,
-      sprintf("%+.0f pp", change),
-      sprintf("%+.1f pp", change)
+      sprintf("%+.0f p.p.", change),
+      sprintf("%+.1f p.p.", change)
     )
   )
 
 profile_labels <- tibble(
-  profile = factor(c("Eager", "Timely", "Late"), levels = names(profile_colours)),
+  profile = factor(c("Eager", "Steady", "Late"), levels = names(profile_colours)),
   day = c(0.9, 2.0, 1.4)
 ) |>
   mutate(
     remaining = remaining_usage(profile, day),
     label = if_else(
-      profile == "Timely",
-      "Timely spender\n(net effect = 0)",
+      profile == "Steady",
+      "Steady spender\n(net effect = 0)",
       paste(profile, "spender")
     )
   )
@@ -169,10 +169,10 @@ figure_caption <- paste(
   ),
   paste0(
     "Net quota effect = immediate top-up − prorated delayed-refill cost = ",
-    "(100% − usage remaining) − (100% / 7 days × days elapsed). Values are percentage points (pp)."
+    "(100% − usage remaining) − (100% / 7 days × days elapsed). Values are percentage points (p.p.)."
   ),
   paste0(
-    "The 14.3 pp/day term is a steady-time accounting benchmark, not a daily accrual or cap; ",
+    "The 14.3 p.p./day term is a steady-time accounting benchmark, not a daily accrual or cap; ",
     "a negative value is a disadvantage relative to the ordinary schedule, not an immediate fall in displayed balance."
   ),
   "Profiles are illustrative and each uses exactly 100% over seven days; the reset's net value depends on prior spending pace.",
@@ -334,7 +334,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     limits = c(-100, 100),
     breaks = c(-100, -50, 0, 50, 100),
     labels = c("-100", "-50", "0", "+50", "+100"),
-    name = "Net quota effect vs steady 100% / 7-day schedule (pp)"
+    name = "Net quota effect vs steady 100% / 7-day schedule (p.p.)"
   ) +
   scale_colour_manual(values = profile_colours, guide = "none") +
   scale_x_continuous(breaks = 0:7, expand = expansion(mult = 0)) +
@@ -345,10 +345,10 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
   ) +
   coord_cartesian(xlim = c(0, 7), ylim = c(0, 100)) +
   labs(
-    title = "A reset restarts the weekly cycle—but its net value depends on prior spending",
+    title = "A reset restarts the weekly cycle, but its net value depends on prior spending",
     subtitle = "Arrowheads show the cycle: spending moves right, while a reset loops back to day 0/100%",
     x = "Days elapsed in original 7-day window",
-    y = "Weekly usage remaining (pp)",
+    y = "Weekly usage remaining (p.p.)",
     caption = figure_caption
   ) +
   guides(
