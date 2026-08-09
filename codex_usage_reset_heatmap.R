@@ -36,11 +36,7 @@ profile_colours <- c(
   Late = "#7A3E9D"
 )
 
-effect_colours <- c(
-  Advantage = "#2166AC",
-  `No effect` = "#777777",
-  Disadvantage = "#B2182B"
-)
+effect_levels <- c("Advantage", "No effect", "Disadvantage")
 
 remaining_usage <- function(profile, day) {
   case_when(
@@ -67,7 +63,7 @@ reset_points <- expand_grid(
         change < -1e-9 ~ "Disadvantage",
         TRUE ~ "No effect"
       ),
-      levels = names(effect_colours)
+      levels = effect_levels
     )
   )
 
@@ -79,7 +75,7 @@ reset_labels <- tibble(
 arrow_data <- reset_points |>
   filter(profile != "Timely") |>
   mutate(
-    label_x = day + 0.34,
+    label_x = day + 0.22,
     label_y = (remaining + on_pace_usage) / 2,
     label = if_else(
       abs(change - round(change)) < 1e-8,
@@ -197,6 +193,18 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     arrow = grid::arrow(length = grid::unit(2.4, "mm"), type = "closed"),
     inherit.aes = FALSE
   ) +
+  annotate(
+    "label",
+    x = 1.5,
+    y = 44,
+    label = "RESET STARTS A NEW CYCLE",
+    colour = "#686868",
+    fill = alpha("white", 0.9),
+    fontface = "bold",
+    size = 3.25,
+    linewidth = 0.25,
+    label.padding = grid::unit(0.16, "lines")
+  ) +
   geom_point(
     data = reset_points,
     aes(day, remaining, colour = profile),
@@ -214,9 +222,9 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
       xend = day,
       y = remaining,
       yend = on_pace_usage,
-      colour = effect
+      colour = profile
     ),
-    curvature = -0.28,
+    curvature = 0.28,
     linewidth = 1.1,
     lineend = "round",
     arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
@@ -230,9 +238,9 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
       xend = day,
       y = remaining,
       yend = on_pace_usage,
-      colour = effect
+      colour = profile
     ),
-    curvature = 0.28,
+    curvature = -0.28,
     linewidth = 1.1,
     lineend = "round",
     arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
@@ -241,7 +249,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
   ) +
   geom_label(
     data = arrow_data,
-    aes(x = label_x, y = label_y, label = label, colour = effect),
+    aes(x = label_x, y = label_y, label = label, colour = profile),
     hjust = 0,
     fill = alpha("white", 0.9),
     fontface = "bold",
@@ -317,7 +325,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     labels = c("-100", "-50", "0", "+50", "+100"),
     name = "Net quota effect vs steady 100% / 7-day schedule (pp)"
   ) +
-  scale_colour_manual(values = c(profile_colours, effect_colours), guide = "none") +
+  scale_colour_manual(values = profile_colours, guide = "none") +
   scale_x_continuous(breaks = 0:7, expand = expansion(mult = 0)) +
   scale_y_continuous(
     breaks = seq(0, 100, 20),
