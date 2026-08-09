@@ -313,7 +313,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     "text",
     x = 5.0,
     y = 91,
-    label = "SAVED USAGE RELATIVE TO PACE",
+    label = "SAVED USAGE RELATIVE TO STEADY PACE",
     colour = "white",
     fontface = "bold",
     size = 4.1
