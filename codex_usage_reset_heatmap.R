@@ -8,15 +8,15 @@ window_days <- 7
 standard_daily_usage <- week_allowance / window_days
 
 heatmap_data <- expand_grid(
-  day = seq(0, window_days, length.out = 701),
-  remaining = seq(0, week_allowance, length.out = 501)
+  day = seq(0, window_days, length.out = 281),
+  remaining = seq(0, week_allowance, length.out = 201)
 ) |>
   mutate(
     on_pace_usage = standard_daily_usage * (window_days - day),
     change = on_pace_usage - remaining
   )
 
-profile_data <- tibble(day = seq(0, window_days, length.out = 1001)) |>
+profile_data <- tibble(day = seq(0, window_days, length.out = 501)) |>
   mutate(
     Eager = week_allowance * (1 - day / window_days)^2,
     Timely = week_allowance * (1 - day / window_days),
@@ -42,18 +42,22 @@ effect_colours <- c(
   Disadvantage = "#B2182B"
 )
 
-reset_days <- c(3.5, 6)
+remaining_usage <- function(profile, day) {
+  case_when(
+    profile == "Eager" ~ week_allowance * (1 - day / window_days)^2,
+    profile == "Timely" ~ week_allowance * (1 - day / window_days),
+    profile == "Late" ~ week_allowance * (1 - (day / window_days)^2)
+  )
+}
+
+reset_day <- 3.5
 
 reset_points <- expand_grid(
-  day = reset_days,
+  day = reset_day,
   profile = factor(names(profile_colours), levels = names(profile_colours))
 ) |>
   mutate(
-    remaining = case_when(
-      profile == "Eager" ~ week_allowance * (1 - day / window_days)^2,
-      profile == "Timely" ~ week_allowance * (1 - day / window_days),
-      profile == "Late" ~ week_allowance * (1 - (day / window_days)^2)
-    ),
+    remaining = remaining_usage(profile, day),
     on_pace_usage = standard_daily_usage * (window_days - day),
     change = on_pace_usage - remaining,
     change = if_else(abs(change) < 1e-10, 0, change),
@@ -68,15 +72,14 @@ reset_points <- expand_grid(
   )
 
 reset_labels <- tibble(
-  day = reset_days,
-  label = c("Reset A\n(day 3.5)", "Reset B\n(day 6)")
+  day = reset_day,
+  label = "Reset\n(day 3.5)"
 )
 
 arrow_data <- reset_points |>
   filter(profile != "Timely") |>
   mutate(
-    arrow_x = day + if_else(profile == "Eager", 0.06, 0.12),
-    label_x = day + 0.19,
+    label_x = day + 0.34,
     label_y = (remaining + on_pace_usage) / 2,
     label = if_else(
       abs(change - round(change)) < 1e-8,
@@ -90,17 +93,41 @@ profile_labels <- tibble(
   day = c(0.9, 2.0, 1.4)
 ) |>
   mutate(
-    remaining = case_when(
-      profile == "Eager" ~ week_allowance * (1 - day / window_days)^2,
-      profile == "Timely" ~ week_allowance * (1 - day / window_days),
-      profile == "Late" ~ week_allowance * (1 - (day / window_days)^2)
-    ),
+    remaining = remaining_usage(profile, day),
     label = if_else(
       profile == "Timely",
       "Timely spender\n(net effect = 0)",
       paste(profile, "spender")
     )
   )
+
+profile_directions <- tibble(
+  profile = factor(names(profile_colours), levels = names(profile_colours)),
+  x = 2.25,
+  xend = 2.55
+) |>
+  mutate(
+    y = remaining_usage(profile, x),
+    yend = remaining_usage(profile, xend)
+  )
+
+bezier_points <- function(t) {
+  start <- c(x = reset_day, y = week_allowance / 2)
+  control <- c(x = 2.4, y = -5)
+  end <- c(x = 0.05, y = 99.5)
+
+  tibble(
+    x = (1 - t)^2 * start[["x"]] + 2 * (1 - t) * t * control[["x"]] + t^2 * end[["x"]],
+    y = (1 - t)^2 * start[["y"]] + 2 * (1 - t) * t * control[["y"]] + t^2 * end[["y"]]
+  )
+}
+
+reset_curve <- bezier_points(seq(0, 1, length.out = 151))
+reset_directions <- bind_cols(
+  bezier_points(c(0.34, 0.68)),
+  bezier_points(c(0.41, 0.75)) |>
+    rename(xend = x, yend = y)
+)
 
 shared_theme <- theme_minimal(base_size = 11.5) +
   theme(
@@ -117,7 +144,7 @@ shared_theme <- theme_minimal(base_size = 11.5) +
 figure_caption <- paste(
   paste0(
     "A reset replaces the remaining balance with 100% and restarts the seven-day timer; ",
-    "gray arrows show this return to day 0/100%."
+    "the gray return arrow shows this loop back to day 0/100%."
   ),
   paste0(
     "Net quota effect = immediate top-up − prorated delayed-refill cost = ",
@@ -132,9 +159,9 @@ figure_caption <- paste(
 )
 
 heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
-  geom_raster() +
+  geom_raster(interpolate = TRUE) +
   geom_vline(
-    xintercept = reset_days,
+    xintercept = reset_day,
     linetype = "dashed",
     linewidth = 0.75,
     colour = "#333333"
@@ -144,24 +171,30 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     aes(colour = profile),
     linewidth = 1.45
   ) +
-  geom_curve(
-    data = filter(reset_points, profile == "Timely", day == reset_days[[1]]),
-    aes(x = day, y = remaining, xend = 0.05, yend = 99.5),
-    curvature = -0.28,
-    linewidth = 0.9,
+  geom_segment(
+    data = profile_directions,
+    aes(x = x, xend = xend, y = y, yend = yend, colour = profile),
+    linewidth = 1.45,
+    arrow = grid::arrow(length = grid::unit(2.1, "mm"), type = "closed"),
+    inherit.aes = FALSE,
+    show.legend = FALSE
+  ) +
+  geom_path(
+    data = reset_curve,
+    aes(x, y),
+    linewidth = 1,
     colour = "#686868",
-    alpha = 0.85,
-    arrow = grid::arrow(length = grid::unit(2.8, "mm"), type = "closed"),
+    alpha = 0.9,
+    arrow = grid::arrow(length = grid::unit(3, "mm"), type = "closed"),
     inherit.aes = FALSE
   ) +
-  geom_curve(
-    data = filter(reset_points, profile == "Timely", day == reset_days[[2]]),
-    aes(x = day, y = remaining, xend = 0.16, yend = 98.3),
-    curvature = -0.2,
-    linewidth = 0.9,
+  geom_segment(
+    data = reset_directions,
+    aes(x = x, xend = xend, y = y, yend = yend),
+    linewidth = 1,
     colour = "#686868",
-    alpha = 0.85,
-    arrow = grid::arrow(length = grid::unit(2.8, "mm"), type = "closed"),
+    alpha = 0.9,
+    arrow = grid::arrow(length = grid::unit(2.4, "mm"), type = "closed"),
     inherit.aes = FALSE
   ) +
   geom_point(
@@ -174,15 +207,32 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     inherit.aes = FALSE,
     show.legend = FALSE
   ) +
-  geom_segment(
-    data = arrow_data,
+  geom_curve(
+    data = filter(arrow_data, effect == "Advantage"),
     aes(
-      x = arrow_x,
-      xend = arrow_x,
+      x = day,
+      xend = day,
       y = remaining,
       yend = on_pace_usage,
       colour = effect
     ),
+    curvature = -0.28,
+    linewidth = 1.1,
+    lineend = "round",
+    arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
+    inherit.aes = FALSE,
+    show.legend = FALSE
+  ) +
+  geom_curve(
+    data = filter(arrow_data, effect == "Disadvantage"),
+    aes(
+      x = day,
+      xend = day,
+      y = remaining,
+      yend = on_pace_usage,
+      colour = effect
+    ),
+    curvature = 0.28,
     linewidth = 1.1,
     lineend = "round",
     arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
@@ -277,7 +327,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
   coord_cartesian(xlim = c(0, 7), ylim = c(0, 100)) +
   labs(
     title = "A reset restarts the weekly cycle—but its net value depends on prior spending",
-    subtitle = "Gray arrows return to day 0/100%; blue and red arrows show the net quota effect relative to steady pacing",
+    subtitle = "Arrowheads show the cycle: spending moves right, while a reset loops back to day 0/100%",
     x = "Days elapsed in original 7-day window",
     y = "Weekly usage remaining",
     caption = figure_caption
@@ -328,16 +378,6 @@ ggsave(
   width = 14,
   height = 8,
   dpi = 220,
+  device = ragg::agg_png,
   bg = "white"
 )
-
-ggsave(
-  filename = file.path(output_dir, "codex_usage_reset_heatmap.pdf"),
-  plot = figure,
-  width = 14,
-  height = 8,
-  device = cairo_pdf,
-  bg = "white"
-)
-
-print(select(reset_points, day, profile, change, effect))
