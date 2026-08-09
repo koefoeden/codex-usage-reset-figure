@@ -125,6 +125,31 @@ reset_directions <- bind_cols(
     rename(xend = x, yend = y)
 )
 
+effect_bezier_points <- function(profile_name, t) {
+  point <- filter(arrow_data, profile == profile_name)
+  start <- c(x = point$day, y = point$remaining)
+  control <- c(x = point$day + 0.32, y = point$label_y)
+  end <- c(x = point$day, y = point$on_pace_usage)
+
+  tibble(
+    profile = point$profile,
+    x = (1 - t)^2 * start[["x"]] + 2 * (1 - t) * t * control[["x"]] + t^2 * end[["x"]],
+    y = (1 - t)^2 * start[["y"]] + 2 * (1 - t) * t * control[["y"]] + t^2 * end[["y"]]
+  )
+}
+
+effect_curves <- bind_rows(
+  effect_bezier_points("Eager", seq(0, 1, length.out = 101)),
+  effect_bezier_points("Late", seq(0, 1, length.out = 101))
+)
+effect_directions <- bind_rows(lapply(c("Eager", "Late"), function(profile_name) {
+  bind_cols(
+    effect_bezier_points(profile_name, 0.4),
+    effect_bezier_points(profile_name, 0.54) |>
+      select(xend = x, yend = y)
+  )
+}))
+
 shared_theme <- theme_minimal(base_size = 11.5) +
   theme(
     plot.title = element_text(face = "bold", size = 13),
@@ -215,35 +240,21 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     inherit.aes = FALSE,
     show.legend = FALSE
   ) +
-  geom_curve(
-    data = filter(arrow_data, effect == "Advantage"),
-    aes(
-      x = day,
-      xend = day,
-      y = remaining,
-      yend = on_pace_usage,
-      colour = profile
-    ),
-    curvature = 0.28,
+  geom_path(
+    data = effect_curves,
+    aes(x, y, colour = profile, group = profile),
     linewidth = 1.1,
     lineend = "round",
     arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
     inherit.aes = FALSE,
     show.legend = FALSE
   ) +
-  geom_curve(
-    data = filter(arrow_data, effect == "Disadvantage"),
-    aes(
-      x = day,
-      xend = day,
-      y = remaining,
-      yend = on_pace_usage,
-      colour = profile
-    ),
-    curvature = -0.28,
+  geom_segment(
+    data = effect_directions,
+    aes(x = x, xend = xend, y = y, yend = yend, colour = profile),
     linewidth = 1.1,
     lineend = "round",
-    arrow = grid::arrow(length = grid::unit(2.5, "mm"), type = "closed"),
+    arrow = grid::arrow(length = grid::unit(2, "mm"), type = "closed"),
     inherit.aes = FALSE,
     show.legend = FALSE
   ) +
@@ -337,7 +348,7 @@ heatmap <- ggplot(heatmap_data, aes(day, remaining, fill = change)) +
     title = "A reset restarts the weekly cycle—but its net value depends on prior spending",
     subtitle = "Arrowheads show the cycle: spending moves right, while a reset loops back to day 0/100%",
     x = "Days elapsed in original 7-day window",
-    y = "Weekly usage remaining",
+    y = "Weekly usage remaining (pp)",
     caption = figure_caption
   ) +
   guides(
